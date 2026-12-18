@@ -1,0 +1,66 @@
+name: Website CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+  workflow_dispatch:
+
+# PR validation needs no deployment secret or write permission.
+permissions:
+  contents: read
+
+jobs:
+  react:
+    name: Verify React app (${{ matrix.directory }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: ['.', 'intelicall']
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Dependency versions
+        run: npm ls source-map-js vite postcss-selector-parser --all
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Verify build output
+        run: test -s dist/index.html
+      - name: Run configured tests
+        run: npm run test --if-present
+      - name: Audit dependencies (moderate or higher)
+        run: npm audit --audit-level=moderate
+
+  static:
+    name: Verify InteliSupport static website
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - name: Check required files and JavaScript
+        working-directory: intelisupport-website
+        run: |
+          for page in index.html about.html contact.html services.html; do test -s "$page"; done
+          test -s css/style.css
+          for script in js/*.js; do node --check "$script"; done
+          node -e "JSON.parse(require('node:fs').readFileSync('staticwebapp.config.json', 'utf8'))"
